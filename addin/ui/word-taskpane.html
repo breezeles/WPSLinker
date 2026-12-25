@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>超链接书签</title>
+  <link rel="stylesheet" href="../css/taskpane.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M10 14l4-4"></path>
+            <path d="M8.5 12.5l-1 1a3 3 0 104.2 4.2l1-1"></path>
+            <path d="M15.5 11.5l1-1a3 3 0 10-4.2-4.2l-1 1"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <div class="brand-title">超链接书签</div>
+            <span id="connBadge" class="badge">正在连接…</span>
+          </div>
+          <div class="brand-sub">跨文档 · 书签定位</div>
+        </div>
+      </div>
+      <button id="btnRefresh" class="btn btn-ghost" type="button" title="刷新文档列表与当前选区">刷新</button>
+    </header>
+
+    <div id="envBanner" class="banner hidden">
+      演示模式：未检测到 WPS 文字接口，写入操作仅作模拟。请在 WPS 文字中使用。
+    </div>
+
+    <div class="cell-bar">
+      <div class="cell-row">
+        <span class="cell-bar-label">当前选区</span>
+        <span id="selectionState" class="cell-address">—</span>
+      </div>
+      <div class="cell-content">选中文字：<span id="selectionText" class="cell-text">—</span></div>
+    </div>
+
+    <section class="card">
+      <div class="card-title">
+        <span class="step">1</span>目标书签
+        <button id="btnBrowse" class="btn btn-secondary btn-sm card-action" type="button" title="选择本地 docx / doc 文件作为目标">浏览…</button>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="docSelect">文档</label>
+        <div class="field-body">
+          <select id="docSelect" class="input"></select>
+          <input id="fileInput" type="file" accept=".docx,.docm,.dotx,.dotm,.doc,.wps" class="hidden">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="bookmarkSelect">书签</label>
+        <div class="field-body">
+          <div class="row">
+            <select id="bookmarkSelect" class="input"></select>
+            <span id="bookmarkMeta" class="meta"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span class="step">2</span>写入 WPS</div>
+
+      <button id="btnInsert" class="btn btn-primary btn-block" type="button">插入到当前位置</button>
+
+      <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <script src="../libs/pako.min.js"></script>
+  <script src="../js/word-core.js"></script>
+  <script src="../js/word-adapter.js"></script>
+  <script src="../js/word-taskpane.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
+  <ribbon startFromScratch="false">
+    <tabs>
+      <tab id="wpsLinkerTab" label="超链接书签">
+        <group id="wpsLinkerGroup" label="跨文档书签">
+          <button
+            id="btnBookmarkPane"
+            label="书签面板"
+            onAction="OnAction"
+            getEnabled="OnGetEnabled"
+            getVisible="OnGetVisible"
+            getImage="GetImage"
+            size="large"
+            keytip="B"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>
