@@ -1,9 +1,10 @@
 /*!
  * WPS 超链接书签 - WPS 文字（Word）任务窗格交互逻辑
  *
- * 流程：检测 WPS 文字环境 → 加载已打开文档 → 选择书签 → 读取当前选区文字 →
+ * 流程：检测 WPS 文字环境 → 加载已打开文档/工作簿 → 选择书签/工作表 → 读取当前选区文字 →
  * 在光标/选区处插入超链接。
- * 显示文本优先取选中的文字；未选中文字时默认显示 “文档名/书签名”（如 B表/书签1）。
+ * 显示文本优先取选中的文字；未选中文字时默认显示 “文档名/书签名”（如 B表/书签1），
+ * 链接 Excel 分表时显示 “工作簿/工作表” 并固定定位到该表 A1。
  * 未检测到 WPS 接口时自动进入演示模式（只模拟写入，方便浏览器预览界面）。
  */
 (function () {
@@ -22,6 +23,7 @@
     fileDocs: {},
     currentDocKey: "",
     bookmarks: [],
+    sheets: [],
     selection: { text: "", collapsed: true },
     busy: false,
     pollTimer: null,
@@ -63,13 +65,24 @@
     return select.value;
   }
 
+  function isBookDoc(doc) {
+    return !!doc && (doc.kind === "book" || doc.kind === "filebook");
+  }
+
   function makeDocLabel(doc, seen) {
-    var label = doc.kind === "file" ? "[文件] " + doc.name : doc.name;
+    var label = doc.name;
+    if (doc.kind === "book" || doc.kind === "filebook") {
+      label = "[表格] " + doc.name;
+    } else if (doc.kind === "file") {
+      label = "[文件] " + doc.name;
+    }
     if (doc.active) {
       label += "（当前）";
     }
     if (seen[label]) {
-      label += " · " + (doc.kind === "file" ? "本地" : doc.fullPath || "");
+      label +=
+        " · " +
+        (doc.kind === "file" || doc.kind === "filebook" ? "本地" : doc.fullPath || "");
     }
     seen[label] = true;
     return label;
@@ -94,6 +107,23 @@
     }
 
     var docs = openDocs.slice();
+    // 已打开的 Excel 工作簿也放进目标列表：文字里可直接链接到指定分表 A1
+    try {
+      if (state.backend && typeof state.backend.listBooks === "function") {
+        var openBooks = state.backend.listBooks() || [];
+        var knownKeys = {};
+        docs.forEach(function (doc) {
+          knownKeys[doc.key] = true;
+        });
+        openBooks.forEach(function (book) {
+          if (!knownKeys[book.key]) {
+            docs.push(book);
+          }
+        });
+      }
+    } catch (eBook) {
+      // 文字宿主拿不到 WPS 表格对象时忽略，仍可用“浏览…”选择本地工作簿
+    }
     Object.keys(state.fileDocs).forEach(function (key) {
       docs.push(state.fileDocs[key]);
     });
@@ -135,13 +165,63 @@
   function loadCurrentDoc() {
     var doc = currentDoc();
     var bookmarkSelect = $("bookmarkSelect");
+    var labelEl = $("bookmarkLabel");
     state.bookmarks = [];
+    state.sheets = [];
     $("bookmarkMeta").textContent = "";
 
     if (!doc) {
+      if (labelEl) {
+        labelEl.textContent = "书签";
+      }
       addEmptyOption(bookmarkSelect, "（无目标文档）");
       updateInsertButton();
       return;
+    }
+
+    if (isBookDoc(doc)) {
+      // Excel 工作簿：第二级改为选择工作表，固定链接到该表 A1
+      if (labelEl) {
+        labelEl.textContent = "工作表";
+      }
+      var sheets = [];
+      if (doc.kind === "filebook") {
+        sheets = doc.sheets || [];
+      } else {
+        try {
+          if (state.backend && typeof state.backend.loadSheets === "function") {
+            sheets = state.backend.loadSheets(doc) || [];
+          }
+        } catch (e) {
+          sheets = [];
+          showFeedback("读取工作表失败：" + errorText(e) + "；仍可直接链接到工作簿本身", "info");
+        }
+      }
+      state.sheets = sheets;
+      bookmarkSelect.innerHTML = "";
+      sheets.forEach(function (name) {
+        var option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        bookmarkSelect.appendChild(option);
+      });
+      var workbookOnly = document.createElement("option");
+      workbookOnly.value = "";
+      workbookOnly.textContent = "（仅链接到工作簿，不定位工作表）";
+      bookmarkSelect.appendChild(workbookOnly);
+      if (sheets.length) {
+        bookmarkSelect.selectedIndex = 0;
+        $("bookmarkMeta").textContent = "共 " + sheets.length + " 个工作表";
+      } else {
+        bookmarkSelect.value = "";
+        $("bookmarkMeta").textContent = "无工作表";
+      }
+      updateInsertButton();
+      return;
+    }
+
+    if (labelEl) {
+      labelEl.textContent = "书签";
     }
 
     // 书签只作为可选项：读取失败或文档没有书签时，仍可直接链接到文档本身
@@ -181,11 +261,34 @@
   function buildSpec() {
     var doc = currentDoc();
     if (!doc) {
-      throw new Error("请先选择目标文档（可点『浏览…』选择本地 docx / doc 文件）");
+      throw new Error("请先选择目标文档或工作簿（可点『浏览…』选择本地 Word 文档 / Excel 工作簿）");
     }
     var bookmark = currentBookmark();
     // 优先用选中文字作为显示文本；未选中时默认 “文档名/书签名”，如 B表/书签1
     var content = state.selection.text.trim();
+
+    // 目标为 Excel 工作簿：选分表时链接到该表 A1；选“仅链接到工作簿”时只写文件路径
+    if (isBookDoc(doc)) {
+      if (!bookmark) {
+        return {
+          docName: doc.name,
+          docPath: doc.fullPath || "",
+          targetKind: "file",
+          target: "",
+          displayText: content || doc.name,
+          options: { absolutePath: true }
+        };
+      }
+      return {
+        docName: doc.name,
+        docPath: doc.fullPath || "",
+        targetKind: "sheet",
+        sheet: bookmark,
+        target: "A1",
+        displayText: content || Core.stripExtension(doc.name) + "/" + bookmark,
+        options: { absolutePath: true }
+      };
+    }
 
     // 没有书签或选择了“仅链接到文档”：直接链接到文档本身，不读取/校验书签
     if (!bookmark) {
@@ -355,6 +458,52 @@
     return /\.(docx|docm|dotx|dotm|doc|wps)$/i.test(String(name || ""));
   }
 
+  function isExcelFile(name) {
+    return /\.(xlsx|xlsm|xlsb|xls|et|ett)$/i.test(String(name || ""));
+  }
+
+  function isLegacyExcelFile(name) {
+    return /\.(xls|xlsb|et|ett)$/i.test(String(name || ""));
+  }
+
+  /** 解析本地 xlsx 的工作表名称；旧格式或解析失败时返回空数组（仍可链接到工作簿本身）。 */
+  function readBookSheets(name, bytes) {
+    if (isLegacyExcelFile(name) || !window.pako) {
+      return [];
+    }
+    try {
+      return Core.parseXlsxSheets(window.pako, bytes) || [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function registerFileBook(name, fullPath, sheets) {
+    var key = "filebook:" + String(fullPath || name).toLowerCase();
+    var list = sheets || [];
+    var book = {
+      key: key,
+      kind: "filebook",
+      name: name,
+      fullPath: fullPath || "",
+      active: false,
+      sheets: list
+    };
+    state.fileDocs[book.key] = book;
+    refreshDocs(key);
+    var note;
+    if (list.length) {
+      note = "（" + list.length + " 个工作表）";
+    } else if (!fullPath) {
+      note = "（未取得完整路径，将按文件名链接）";
+    } else if (isLegacyExcelFile(name)) {
+      note = "（旧格式无法读取工作表，将直接链接到工作簿本身）";
+    } else {
+      note = "（直接链接到工作簿本身）";
+    }
+    showFeedback("已添加本地工作簿：" + name + note, "success");
+  }
+
   function registerFileDoc(name, fullPath, bookmarks) {
     var key = "file:" + String(fullPath || name).toLowerCase();
     var list = bookmarks || [];
@@ -378,8 +527,25 @@
 
   /** 使用 WPS 原生对话框选中的文件：已有完整路径，直接通过 FileSystem 读取并解析书签。 */
   function loadPickedFile(picked) {
+    if (isExcelFile(picked.name)) {
+      if (isLegacyExcelFile(picked.name) || !window.pako) {
+        registerFileBook(picked.name, picked.path, []);
+        return;
+      }
+      showFeedback("正在读取 " + picked.name + " …", "info");
+      try {
+        var bookBytes = state.backend.readLocalFile(picked.path);
+        registerFileBook(picked.name, picked.path, readBookSheets(picked.name, bookBytes));
+      } catch (err) {
+        registerFileBook(picked.name, picked.path, []);
+      }
+      return;
+    }
     if (!isWordFile(picked.name)) {
-      showFeedback("仅支持 .docx / .docm / .doc / .wps 文档；其它格式请先在 WPS 中打开后再从文档列表选择", "error");
+      showFeedback(
+        "仅支持 Word 文档（.docx / .doc）或 Excel 工作簿（.xlsx / .xls）；其它格式请先在 WPS 中打开后再从列表选择",
+        "error"
+      );
       return;
     }
     // .doc / .wps 无法解析书签，直接作为“链接到文档本身”的目标
@@ -405,8 +571,28 @@
   function handleFile(file, rawPath) {
     // 老内核下 fileInput.value 可能是完整路径；Chromium 只给 C:\fakepath\...
     var fullPath = normalizeLocalPath(rawPath) || normalizeLocalPath(file.path) || "";
+    if (isExcelFile(file.name)) {
+      if (isLegacyExcelFile(file.name) || !window.pako) {
+        registerFileBook(file.name, fullPath, []);
+        return;
+      }
+      showFeedback("正在读取 " + file.name + " …", "info");
+      var bookReader = new FileReader();
+      bookReader.onload = function (event) {
+        var bookSheets = readBookSheets(file.name, new Uint8Array(event.target.result));
+        registerFileBook(file.name, fullPath, bookSheets);
+      };
+      bookReader.onerror = function () {
+        showFeedback("读取文件失败：" + file.name, "error");
+      };
+      bookReader.readAsArrayBuffer(file);
+      return;
+    }
     if (!isWordFile(file.name)) {
-      showFeedback("仅支持 .docx / .docm / .doc / .wps 文档；其它格式请先在 WPS 中打开后再从文档列表选择", "error");
+      showFeedback(
+        "仅支持 Word 文档（.docx / .doc）或 Excel 工作簿（.xlsx / .xls）；其它格式请先在 WPS 中打开后再从列表选择",
+        "error"
+      );
       return;
     }
     if (isLegacyWordFile(file.name)) {
@@ -441,7 +627,7 @@
     }
     refreshDocs(state.currentDocKey);
     refreshSelection(true);
-    showFeedback("已刷新文档列表与当前选区", "info");
+    showFeedback("已刷新目标列表与当前选区", "info");
   }
 
   function bindEvents() {

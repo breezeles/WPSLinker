@@ -515,3 +515,205 @@ test("insert 仅链接当前文档本身时不写成空的内部链接", () => {
   assert.equal(doc.addCalls[0].address, "D:\\资料\\B表.docx");
   assert.notEqual(doc.addCalls[0].address, "");
 });
+
+// ------------------------------------------------------------------ 文字链接 Excel 工作簿/工作表
+const FIXTURE_XLSX = path.join(__dirname, "fixtures", "B表.xlsx");
+
+test("prepareWordLink 链接 Excel 分表时 SubAddress 为 '工作表'!A1", () => {
+  const link = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "汇总",
+    displayText: "",
+    options: { absolutePath: true }
+  });
+  assert.equal(link.address, "D:\\资料\\B表.xlsx");
+  assert.equal(link.subAddress, "'汇总'!A1");
+  assert.equal(link.linkText, "D:\\资料\\B表.xlsx#'汇总'!A1");
+  assert.equal(link.displayText, "B表/汇总");
+});
+
+test("prepareWordLink 工作表名含空格或单引号时正确转义", () => {
+  const spaced = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "Sales Data"
+  });
+  assert.equal(spaced.subAddress, "'Sales Data'!A1");
+  assert.equal(spaced.displayText, "B表/Sales Data");
+
+  const quoted = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "O'Brien"
+  });
+  assert.equal(quoted.subAddress, "'O''Brien'!A1");
+});
+
+test("prepareWordLink 链接分表时保留自定义显示文本并拒绝空工作表", () => {
+  const link = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "sheet2",
+    displayText: "看汇总",
+    options: { absolutePath: true }
+  });
+  assert.equal(link.displayText, "看汇总");
+  assert.equal(link.linkText, "D:\\资料\\B表.xlsx#'sheet2'!A1");
+  assert.throws(
+    () =>
+      Core.prepareWordLink({
+        docName: "B表.xlsx",
+        docPath: "D:\\资料\\B表.xlsx",
+        targetKind: "sheet",
+        sheet: "  ",
+        options: { absolutePath: true }
+      }),
+    /目标工作表不能为空/
+  );
+});
+
+test("parseXlsxSheets 从 xlsx 读取工作表名称（含空格与中文）", () => {
+  const bytes = fs.readFileSync(FIXTURE_XLSX);
+  assert.deepEqual(Core.parseXlsxSheets(Pako, bytes), ["汇总", "sheet2", "Sales Data", "隐藏辅助"]);
+});
+
+test("parseXlsxSheets 对非 zip 文件给出明确错误", () => {
+  assert.throws(
+    () => Core.parseXlsxSheets(Pako, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])),
+    /不是有效的 docx 文件|不是有效/
+  );
+});
+
+test("insert 链接 Excel 分表时写入完整路径与 '工作表'!A1", () => {
+  const doc = makeActiveDoc();
+  const app = makeWordApp({ docs: [doc], selectionText: "看明细" });
+  const link = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "汇总",
+    options: { absolutePath: true }
+  });
+  const result = withWordApp(app, () => Adapter.createWpsBackend().insert(link));
+  assert.equal(result.address, "D:\\资料\\B表.xlsx");
+  assert.equal(result.subAddress, "'汇总'!A1");
+  assert.equal(result.linkText, "D:\\资料\\B表.xlsx#'汇总'!A1");
+  assert.equal(result.displayText, "看明细");
+  assert.equal(doc.addCalls.length, 1);
+  assert.equal(doc.addCalls[0].address, "D:\\资料\\B表.xlsx");
+  assert.equal(doc.addCalls[0].subAddress, "'汇总'!A1");
+});
+
+test("insert 链接 Excel 分表写入失败时回退为地址内含 # 片段", () => {
+  const doc = makeDoc({
+    name: "A表.docx",
+    fullPath: "D:\\资料\\A表.docx",
+    onAdd(anchor, address, subAddress) {
+      if (subAddress) {
+        throw new Error("不支持单独的 SubAddress");
+      }
+    }
+  });
+  const app = makeWordApp({ docs: [doc], selectionText: "看明细" });
+  const link = Core.prepareWordLink({
+    docName: "B表.xlsx",
+    docPath: "D:\\资料\\B表.xlsx",
+    targetKind: "sheet",
+    sheet: "Sheet 1",
+    options: { absolutePath: true }
+  });
+  const result = withWordApp(app, () => Adapter.createWpsBackend().insert(link));
+  assert.equal(result.address, "D:\\资料\\B表.xlsx#'Sheet 1'!A1");
+  assert.equal(result.subAddress, "");
+  assert.equal(result.linkText, "D:\\资料\\B表.xlsx#'Sheet 1'!A1");
+  assert.equal(doc.addCalls[doc.addCalls.length - 1].address, "D:\\资料\\B表.xlsx#'Sheet 1'!A1");
+  assert.equal(doc.addCalls[doc.addCalls.length - 1].subAddress, "");
+});
+
+test("listBooks 与 loadSheets 从 wps.EtApplication 读取已打开工作簿", () => {
+  const prevWin = globalThis.window;
+  const prevWps = globalThis.wps;
+  const etApp = {
+    ActiveWorkbook: { Name: "B表.xlsx", FullName: "D:\\资料\\B表.xlsx" },
+    Workbooks: {
+      Count: 2,
+      Item(i) {
+        return i === 1
+          ? { Name: "A表.xlsx", FullName: "D:\\资料\\A表.xlsx" }
+          : {
+              Name: "B表.xlsx",
+              FullName: "D:\\资料\\B表.xlsx",
+              Worksheets: {
+                Count: 3,
+                Item(j) {
+                  return { Name: ["汇总", "Sheet 1", "隐藏辅助"][j - 1] };
+                }
+              }
+            };
+      }
+    }
+  };
+  globalThis.window = { Application: { Name: "WPS Writer" } };
+  globalThis.wps = { EtApplication: () => etApp };
+  try {
+    const backend = Adapter.createWpsBackend();
+    const books = backend.listBooks();
+    assert.equal(books.length, 2);
+    assert.equal(books[1].kind, "book");
+    assert.equal(books[1].name, "B表.xlsx");
+    assert.equal(books[1].active, true);
+    assert.equal(books[1].key, "bookopen:d:\\资料\\b表.xlsx");
+    assert.deepEqual(backend.loadSheets(books[1]), ["汇总", "Sheet 1", "隐藏辅助"]);
+    assert.throws(() => backend.loadSheets({ name: "不存在.xlsx", fullPath: "" }), /未找到已打开的工作簿/);
+  } finally {
+    if (prevWin === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWin;
+    }
+    if (prevWps === undefined) {
+      delete globalThis.wps;
+    } else {
+      globalThis.wps = prevWps;
+    }
+  }
+});
+
+test("listBooks 在拿不到表格对象时返回空列表而不是报错", () => {
+  const prevWin = globalThis.window;
+  const prevWps = globalThis.wps;
+  globalThis.window = { Application: {} };
+  globalThis.wps = {
+    EtApplication() {
+      throw new Error("不支持跨组件调用");
+    }
+  };
+  try {
+    assert.deepEqual(Adapter.createWpsBackend().listBooks(), []);
+  } finally {
+    if (prevWin === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWin;
+    }
+    if (prevWps === undefined) {
+      delete globalThis.wps;
+    } else {
+      globalThis.wps = prevWps;
+    }
+  }
+});
+
+test("演示后端提供示例工作簿与工作表", () => {
+  const demo = Adapter.createDemoBackend();
+  const books = demo.listBooks();
+  assert.equal(books.length, 1);
+  assert.equal(books[0].kind, "book");
+  assert.equal(books[0].name, "B表.xlsx");
+  assert.deepEqual(demo.loadSheets(books[0]), ["汇总", "sheet2"]);
+});

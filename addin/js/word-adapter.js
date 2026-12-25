@@ -1,7 +1,7 @@
 /*!
  * WPS 超链接书签 - WPS 文字（Word）JSAPI 适配层
  *
- * 把“列出已打开文档 / 读取书签 / 读取当前选区 / 插入超链接 / 浏览本地文档”封装成后端，
+ * 把“列出已打开文档/工作簿 / 读取书签与工作表 / 读取当前选区 / 插入超链接 / 浏览本地文件”封装成后端，
  * 任务窗格只调用这里的方法，不直接散落 WPS API 细节。
  *
  * 说明：
@@ -52,6 +52,50 @@
 
   function hasWord() {
     return !!getWordApp();
+  }
+
+  /**
+   * 取得同进程内 WPS 表格的 Application 对象（用于列出已打开的 Excel 工作簿）。
+   * 文字宿主里只能通过 wps.EtApplication 访问表格对象；取不到时返回 null，
+   * 调用方仍可通过“浏览…”选择本地工作簿。
+   */
+  function getEtApp() {
+    var holder = null;
+    try {
+      if (typeof wps !== "undefined" && wps) {
+        holder = wps;
+      }
+    } catch (e) {
+      holder = null;
+    }
+    if (!holder) {
+      try {
+        if (typeof window !== "undefined" && window.wps) {
+          holder = window.wps;
+        }
+      } catch (e2) {
+        holder = null;
+      }
+    }
+    if (!holder) {
+      return null;
+    }
+    try {
+      var fn = holder.EtApplication;
+      var app = null;
+      if (typeof fn === "function") {
+        app = fn.call(holder);
+      } else if (fn && typeof fn === "object") {
+        app = fn;
+      }
+      if (!app) {
+        return null;
+      }
+      // 只接受带 Workbooks 的对象，避免个别版本返回空壳或文字对象
+      return app.Workbooks ? app : null;
+    } catch (e3) {
+      return null;
+    }
   }
 
   function errorText(err) {
@@ -248,7 +292,7 @@
     }
     if (dialog) {
       try {
-        dialog.Title = "选择目标文档";
+        dialog.Title = "选择目标文档或工作簿";
       } catch (e3) {
         // 忽略
       }
@@ -264,7 +308,10 @@
       }
       try {
         dialog.Filters.Clear();
-        dialog.Filters.Add("Word 文档", "*.docx;*.docm;*.dotx;*.dotm;*.doc;*.wps");
+        dialog.Filters.Add(
+          "Word 文档或 Excel 工作簿",
+          "*.docx;*.docm;*.dotx;*.dotm;*.doc;*.wps;*.xlsx;*.xlsm;*.xls;*.et"
+        );
         dialog.Filters.Add("所有文件", "*.*");
       } catch (e6) {
         // 过滤器设置失败不影响选择文件
@@ -290,9 +337,9 @@
     try {
       if (typeof app.GetOpenFilename === "function") {
         var picked = app.GetOpenFilename(
-          "Word 文档 (*.docx;*.docm;*.doc), *.docx;*.docm;*.doc",
+          "Word 文档或 Excel 工作簿 (*.docx;*.xlsx;*.doc;*.xls), *.docx;*.docm;*.dotx;*.dotm;*.doc;*.wps;*.xlsx;*.xlsm;*.xls;*.et",
           1,
-          "选择目标文档",
+          "选择目标文档或工作簿",
           false
         );
         return { supported: true, path: picked && picked !== false ? String(picked) : "" };
@@ -378,6 +425,92 @@
       names.push(name);
     }
     return names;
+  }
+
+  /** 列出 WPS 表格中当前打开的所有工作簿（取不到表格对象时返回空列表）。 */
+  function listWorkbooks() {
+    var app = getEtApp();
+    if (!app) {
+      return [];
+    }
+    var books = safeGet(app, "Workbooks", null);
+    var count = readCount(books);
+    var active = safeGet(app, "ActiveWorkbook", null);
+    var activeFull = active ? readTextProp(active, "FullName") : "";
+    var activeName = active ? readTextProp(active, "Name") : "";
+    var result = [];
+    for (var i = 1; i <= count; i++) {
+      var wb = getCollectionItem(books, i);
+      if (!wb) {
+        continue;
+      }
+      var name = readTextProp(wb, "Name");
+      var full = readTextProp(wb, "FullName");
+      var isActive = false;
+      if (activeFull && full) {
+        isActive = activeFull.toLowerCase() === full.toLowerCase();
+      } else if (activeName) {
+        isActive = activeName.toLowerCase() === name.toLowerCase();
+      }
+      result.push({
+        key: "bookopen:" + (full || name).toLowerCase(),
+        kind: "book",
+        name: name,
+        fullPath: full,
+        active: isActive
+      });
+    }
+    return result;
+  }
+
+  /** 在已打开的表格工作簿中按路径/名称查找目标工作簿。 */
+  function findWorkbook(app, bookInfo) {
+    var books = safeGet(app, "Workbooks", null);
+    var count = readCount(books);
+    var targetFull = String(bookInfo.fullPath || "").toLowerCase();
+    var targetName = String(bookInfo.name || "").toLowerCase();
+    var fallback = null;
+    for (var i = 1; i <= count; i++) {
+      var wb = getCollectionItem(books, i);
+      if (!wb) {
+        continue;
+      }
+      var name = readTextProp(wb, "Name");
+      var full = readTextProp(wb, "FullName");
+      if (targetFull && full.toLowerCase() === targetFull) {
+        return wb;
+      }
+      if (!fallback && name.toLowerCase() === targetName) {
+        fallback = wb;
+      }
+    }
+    return fallback;
+  }
+
+  /** 读取已打开工作簿的工作表名称（按工作簿顺序）。 */
+  function listWorkbookSheets(bookInfo) {
+    var app = getEtApp();
+    if (!app) {
+      throw new Error("未检测到 WPS 表格环境");
+    }
+    var wb = findWorkbook(app, bookInfo);
+    if (!wb) {
+      throw new Error("未找到已打开的工作簿：" + bookInfo.name + "（可能已关闭，请刷新）");
+    }
+    var sheets = [];
+    var coll = safeGet(wb, "Worksheets", null);
+    var count = readCount(coll);
+    for (var i = 1; i <= count; i++) {
+      var ws = getCollectionItem(coll, i);
+      if (!ws) {
+        continue;
+      }
+      var name = readTextProp(ws, "Name").replace(/^\s+|\s+$/g, "");
+      if (name) {
+        sheets.push(name);
+      }
+    }
+    return sheets;
   }
 
   /** 取当前选区 Range（兼容 Selection.Range 为属性或方法的版本）。 */
@@ -482,17 +615,40 @@
     var targetFull = String(spec.docPath || "").toLowerCase();
     var noBookmark = !info.subAddress;
     var sameDoc = !noBookmark && !!(activeFull && targetFull && activeFull === targetFull);
-    var candidates = sameDoc ? ["", info.address] : [info.address];
+    var attempts = [];
+    if (sameDoc) {
+      attempts.push({ address: "", subAddress: info.subAddress });
+    }
+    attempts.push({ address: info.address, subAddress: info.subAddress });
+    // 部分 WPS 版本对 Excel 分表只认完整地址里的 # 片段，写入报错时再回退
+    if (spec.targetKind === "sheet" && info.subAddress) {
+      attempts.push({ address: info.address + "#" + info.subAddress, subAddress: "" });
+    }
 
     var errors = [];
-    var added = false;
-    for (var i = 0; i < candidates.length; i++) {
-      if (tryAddHyperlink(doc, selection, anchor, candidates[i], info.subAddress, display, errors)) {
-        added = true;
-        info.address = candidates[i];
-        break;
+
+    function applyAttempts(anchorToUse) {
+      for (var i = 0; i < attempts.length; i++) {
+        if (
+          tryAddHyperlink(
+            doc,
+            selection,
+            anchorToUse,
+            attempts[i].address,
+            attempts[i].subAddress,
+            display,
+            errors
+          )
+        ) {
+          info.address = attempts[i].address;
+          info.subAddress = attempts[i].subAddress;
+          return true;
+        }
       }
+      return false;
     }
+
+    var added = applyAttempts(anchor);
 
     // 光标处（未选中文字）若 Hyperlinks.Add 不支持直接生成文字，先插入文字再转成超链接
     if (!added && !selectedText) {
@@ -505,20 +661,21 @@
         if (start !== undefined && typeof doc.Range === "function") {
           textRange = doc.Range(Number(start), Number(start) + display.length);
         }
-        for (var j = 0; j < candidates.length; j++) {
+        for (var j = 0; j < attempts.length; j++) {
           if (
             tryAddHyperlink(
               doc,
               selection,
               textRange,
-              candidates[j],
-              info.subAddress,
+              attempts[j].address,
+              attempts[j].subAddress,
               display,
               errors
             )
           ) {
             added = true;
-            info.address = candidates[j];
+            info.address = attempts[j].address;
+            info.subAddress = attempts[j].subAddress;
             break;
           }
         }
@@ -576,6 +733,16 @@
           throw new Error("未检测到 WPS 文字环境");
         }
         return listDocuments(app);
+      },
+
+      /** 列出 WPS 表格中当前打开的工作簿（取不到表格对象时返回空列表）。 */
+      listBooks: function () {
+        return listWorkbooks();
+      },
+
+      /** 读取已打开工作簿的工作表名称。 */
+      loadSheets: function (bookInfo) {
+        return listWorkbookSheets(bookInfo);
       },
 
       /** 读取指定文档的书签列表。 */
@@ -682,6 +849,18 @@
     var bookmarksMap = {
       "open:b表.docx": ["封面", "小结", "Chapter_1"]
     };
+    var books = [
+      {
+        key: "bookopen:b表.xlsx",
+        kind: "book",
+        name: "B表.xlsx",
+        fullPath: "D:\\演示\\B表.xlsx",
+        active: false
+      }
+    ];
+    var sheetsMap = {
+      "bookopen:b表.xlsx": ["汇总", "sheet2"]
+    };
     var selection = { text: "查看明细", collapsed: false };
 
     return {
@@ -698,6 +877,23 @@
             active: doc.active
           };
         });
+      },
+      listBooks: function () {
+        return books.map(function (book) {
+          return {
+            key: book.key,
+            kind: book.kind,
+            name: book.name,
+            fullPath: book.fullPath,
+            active: book.active
+          };
+        });
+      },
+      loadSheets: function (bookInfo) {
+        if (!sheetsMap[bookInfo.key]) {
+          throw new Error("演示数据中不存在该工作簿：" + bookInfo.name);
+        }
+        return sheetsMap[bookInfo.key].slice();
       },
       loadBookmarks: function (docInfo) {
         if (!bookmarksMap[docInfo.key]) {

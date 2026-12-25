@@ -1,17 +1,18 @@
 # WPS 超链接书签（wps-linker）
 
 WPS 表格和 WPS 文字（Word）在插入跨文件超链接时，没有 Microsoft Office 那样顺手的“书签”选择界面：
-表格只能手写 `B表#'sheet2'!A1`，文字则要先在目标文档里建书签、再手动填写地址与书签名。本工具把这件事变成可视化选择：
+表格只能手写 `B表#'sheet2'!A1`，文字则要先在目标文档里建书签（或者手写 Excel 分表地址）、再手动填写地址与书签名。本工具把这件事变成可视化选择：
 
 - **WPS 表格**：选目标工作簿 → 选分表 → 一键写入当前单元格；链接固定定位到目标表的 A1，显示文本沿用当前单元格原有内容。
   目标也可以选 **Word 文档**（不读分表/书签，直接链接到文档本身）；选中**图片**时可直接给图片加超链接。
-- **WPS 文字（Word）**：选目标文档 → 选书签（可选）→ 在光标/选区处插入超链接；显示文本沿用选中文字，未选中文字时显示 `文档名/书签名`。没有书签或选择“仅链接到文档”时直接链接到文档本身。
+- **WPS 文字（Word）**：选目标文档或 **Excel 工作簿** → 选书签 / 工作表（可选）→ 在光标/选区处插入超链接；显示文本沿用选中文字，未选中文字时显示 `文档名/书签名`（表格目标为 `工作簿/工作表`）。没有书签、或选择“仅链接到文档/工作簿”时直接链接到文件本身；选 Excel 分表时固定定位到该表 A1。
 
 ```
 表格书签地址   B表.xlsx#'sheet2'!A1
 HYPERLINK      =HYPERLINK("B表.xlsx#'sheet2'!A1","跳转到明细")
 表格→Word 文档  D:\资料\B表.docx（不读分表/书签，直接链接文档本身）
 文字书签链接   D:\资料\B表.docx#小结（Word 内部以 Address + SubAddress 保存）
+文字→Excel 分表  D:\资料\B表.xlsx#'汇总'!A1（Address=工作簿完整路径，SubAddress='工作簿'!A1）
 ```
 
 本仓库提供两种形态：
@@ -32,7 +33,7 @@ HYPERLINK      =HYPERLINK("B表.xlsx#'sheet2'!A1","跳转到明细")
 
 1. 把 `addin` 目录（连同本仓库）放到 Windows 上的任意位置；
 2. 双击 `addin\install.bat` —— 脚本会把加载项分别复制到
-   `%APPDATA%\kingsoft\wps\jsaddons\WPSLinker_1.4.1`（表格）与 `WPSLinkerWord_1.4.1`（文字），
+   `%APPDATA%\kingsoft\wps\jsaddons\WPSLinker_1.4.2`（表格）与 `WPSLinkerWord_1.4.2`（文字），
    并在同目录 `publish.xml` 中注册 `WPSLinker`（`type="et"`）和 `WPSLinkerWord`（`type="wps"`）两条
    （只新增/更新本加载项的条目，**不影响已有的其它加载项**，不需要管理员权限）；
 3. **完全退出并重新启动 WPS**（重新打开任意表格或文档）；
@@ -94,26 +95,35 @@ WPS 本身）；单选单元格时直接复用 `Selection` 读取地址与内容
 
 1. 在 WPS 文字中打开要插入链接的文档（如 `A表.docx`），把光标放到目标位置，或选中要变成链接的文字；
 2. 在目标文档（如 `B表.docx`）中按需做好书签：选中文字后点 **插入 → 书签**，输入书签名并添加；没有书签也可以；
-3. 打开【书签面板】，“文档”下拉选择 `B表.docx`（列出 WPS 中**已打开**的文档，也可以点“浏览…”选择本地
-   `.docx / .docm / .doc / .wps` 文件）；
-4. “书签”选择 `小结`（或选择“（仅链接到文档，不定位书签）”），点击 **插入到当前位置**。
+   目标是 Excel 工作簿时无需建书签，直接准备好工作簿即可；
+3. 打开【书签面板】，“文档”下拉选择 `B表.docx` 或 `[表格] B表.xlsx`（列出 WPS 中**已打开**的文档与工作簿，
+   也可以点“浏览…”选择本地 `.docx / .docm / .doc / .wps / .xlsx / .xlsm / .xls / .et` 文件）；
+4. “书签”选择 `小结`（或“（仅链接到文档，不定位书签）”）；选择的是工作簿时，标签变为“工作表”，选择
+   `汇总` 等分表（或“（仅链接到工作簿，不定位工作表）”），点击 **插入到当前位置**。
 
 行为说明：
 
 - **书签可选**：书签下拉末尾始终有“（仅链接到文档，不定位书签）”选项；目标文档没有书签、书签读取失败，或选择
   本地旧格式 `.doc / .wps` 时，自动使用该选项，直接写入文档路径，不读取/校验书签。
 - **显示文本**：选中文字时沿用选中文字；仅在光标处（未选中文字）时，定位书签默认显示 `文档名/书签名`（如 `B表/小结`），
-  仅链接文档时默认显示 `B表.docx`，并把这行文字作为链接文本插入。
+  链接 Excel 分表默认显示 `B表/汇总`，仅链接文档或工作簿时默认显示 `B表.docx` / `B表.xlsx`，并把这行文字作为链接文本插入。
 - **链接地址**：跨文档书签链接写入目标文档的完整路径 + 书签名（Word 内部保存为 `Address` 与 `SubAddress`）；
   目标就是当前文档时优先写文档内书签链接（`Address` 留空，只带书签名），失败再回退完整路径；仅链接文档本身时
-  一律写入完整路径（不写空的内部链接）。点“浏览…”会调用 WPS 原生文件对话框取得完整路径，再通过
-  `FileSystem` + `pako` 解压读取本地 docx 的书签；若回退到网页文件框拿不到路径，“反馈”会提示“未取得完整路径”。
+  一律写入完整路径（不写空的内部链接）。链接 Excel 分表时写入 `Address=工作簿完整路径`、
+  `SubAddress='工作表'!A1`（工作簿名与工作表名按 WPS 写法加单引号并转义单引号）；若某个 WPS 版本不接受拆分的
+  `SubAddress` 而写入报错，会自动回退为 `Address=路径#'工作表'!A1`、`SubAddress` 留空。点“浏览…”会调用 WPS 原生
+  文件对话框取得完整路径，再通过 `FileSystem` + `pako` 解压读取本地 docx 的书签 / xlsx 的工作表；若回退到网页
+  文件框拿不到路径，“反馈”会提示“未取得完整路径”。
 - **格式**：Word 会把链接文字套用超链接样式（通常为蓝色下划线），这是 Word 自身行为；选中文字原有内容不会被替换。
   若某个 WPS 版本不支持在光标处直接由 `Hyperlinks.Add` 生成文字，会自动改为先插入显示文本、再选中它创建超链接。
-- **书签来源**：已打开文档通过 `Document.Bookmarks` 枚举；本地文件通过解析 `word/document.xml` 中的
-  `w:bookmarkStart` 获取；两侧都会忽略 `_GoBack`、`_Toc` 等下划线开头的隐藏书签。
+- **书签与工作表来源**：已打开文档通过 `Document.Bookmarks` 枚举；本地文档通过解析 `word/document.xml` 中的
+  `w:bookmarkStart` 获取；两侧都会忽略 `_GoBack`、`_Toc` 等下划线开头的隐藏书签。已打开的 Excel 工作簿通过
+  `wps.EtApplication()` 读取 `Worksheets`；本地 `.xlsx / .xlsm` 通过解析 `xl/workbook.xml` 的 `<sheet name="…">`
+  读取工作表名称（不加载 SheetJS，兼容 Win7）。若当前 WPS 文字版本不支持 `wps.EtApplication` 或拿不到已打开
+  的工作簿，下拉里不会出现 `[表格]` 项，直接点“浏览…”选择本地 xlsx 即可。
 - **格式限制**：本地“浏览…”会解析 `.docx / .docm / .dotx / .dotm` 的书签；`.doc / .wps` 旧格式无法读取书签，
-  会自动作为“仅链接到文档本身”的目标加入列表，可直接插入文档链接。
+  会自动作为“仅链接到文档本身”的目标加入列表，可直接插入文档链接。`.xls / .et` 旧格式工作簿无法解析工作表，
+  会自动作为“仅链接到工作簿”的目标；选 `.xlsx / .xlsm` 且解析失败时同样退回仅链接工作簿。
 
 ### 加载项结构与调试
 
@@ -143,7 +153,7 @@ addin/
 - **浏览器预览**：直接用 Chrome/Edge 打开 `addin\ui\taskpane.html`。检测不到 WPS 接口时会自动进入
   **演示模式**（黄条提示），选择工作簿/分表与插入都能点，写入只做模拟。
 - **排查问题**：如果功能区没有出现“超链接书签”，先确认 `publish.xml` 中是否有 `name="WPSLinker"` 的
-  条目、`jsaddons\WPSLinker_1.4.1\index.html` 是否存在，然后完全退出 WPS（任务管理器确认没有 `et.exe`）
+  条目、`jsaddons\WPSLinker_1.4.2\index.html` 是否存在，然后完全退出 WPS（任务管理器确认没有 `et.exe`）
   再启动。WPS 个人版/专业版或企业策略可能限制 JS 加载项，此时可改用下面的 Python 独立工具。
 - **离线特性**：加载项页面通过本地 `file://` 加载，不联网；安装只是复制文件 + 写一行 `publish.xml`。
 
@@ -250,7 +260,7 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
 **加载项相关**
 
 - **功能区没有出现“超链接书签”**：确认已运行过 `addin\install.bat`，`%APPDATA%\kingsoft\wps\jsaddons\publish.xml`
-  中有 `name="WPSLinker"` 条目且 `WPSLinker_1.4.1\index.html` 存在；然后完全退出 WPS（任务管理器确认 `et.exe`
+  中有 `name="WPSLinker"` 条目且 `WPSLinker_1.4.2\index.html` 存在；然后完全退出 WPS（任务管理器确认 `et.exe`
   已结束）再重新打开。仍不行时，用 Chrome/Edge 打开 `addin\ui\taskpane.html`，能看到“演示模式”就说明
   加载项文件本身完好，问题在 WPS 是否允许加载离线 JS 加载项（部分政企版本/策略会禁用）。
 - **点击“书签面板”没有反应或窗格空白**：先再点一次（按钮是显示/隐藏切换）；仍空白时看是否加载项目录被
@@ -269,7 +279,7 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
   `name="WPSLinkerWord"` 或 `url` 以 `WPSLinker_` / `WPSLinkerWord_` 开头的旧条目，再追加两条新条目；
   若原 `publish.xml` 损坏会先备份为 `publish.xml.bak`。
 - **WPS 文字里没有出现【超链接书签】**：确认 `publish.xml` 里有 `type="wps"` 的 `WPSLinkerWord`
-  条目且 `jsaddons\WPSLinkerWord_1.4.1\index.html` 存在，然后完全退出 WPS（任务管理器确认没有 `wps.exe`）再打开；
+  条目且 `jsaddons\WPSLinkerWord_1.4.2\index.html` 存在，然后完全退出 WPS（任务管理器确认没有 `wps.exe`）再打开；
   文档没有书签不影响使用，可直接“仅链接到文档”，需要定位时再通过 **插入 → 书签** 添加（书签名不能超过 40 个字符、不能带空格）。
 
 **链接与写入相关**
@@ -318,7 +328,7 @@ wps-linker/
 │   ├── services/link_service.py    # 业务编排：读取 → 生成 → 写入
 │   └── ui/main_window.py           # Tkinter 主窗口 + 批量目录对话框
 ├── tests/                          # Python 单元测试（28 个）
-├── tests-addin/                    # 加载项 Node 单元测试（116 个）
+├── tests-addin/                    # 加载项 Node 单元测试（126 个）
 │   ├── core.test.js
 │   ├── adapter.test.js
 │   ├── word.test.js
@@ -341,7 +351,7 @@ pytest            # 28 passed（如遇到 pytest 插件加载异常：PYTEST_DIS
 ruff check src tests
 
 # WPS 加载项
-node --test tests-addin/*.test.js    # 116 passed（Node 18+，无需安装依赖）
+node --test tests-addin/*.test.js    # 126 passed（Node 18+，无需安装依赖）
 ```
 
 - Python 测试覆盖：WPS/Excel 两种地址格式、引号与单引号转义、单元格/定义名称校验、公式转义、xlsx 元信息读取、
@@ -349,7 +359,7 @@ node --test tests-addin/*.test.js    # 116 passed（Node 18+，无需安装依�
 - 加载项测试覆盖：表格核心纯函数（地址/公式/校验/`targetKind="file"` 文档地址/SheetJS 解析）、伪造 `Application`
   下的 `listBooks / listWordDocs / loadMeta / activeCellInfo（单元格与图片 Selection / ShapeRange）/ insert（三级回退、
   显示文本取单元格原内容、空单元格预填与丢字兜底、Value 为方法时的读取、保留链接蓝色下划线并还原字号/对齐/边框/填充、
-  Word 文档目标与图片锚点超链接）`；文字核心纯函数（书签校验、完整路径/同文档链接、仅链接文档、docx 书签解析）与假
+  Word 文档目标与图片锚点超链接）`；文字核心纯函数（书签校验、完整路径/同文档链接、仅链接文档、Excel 分表链接、docx 书签解析、xlsx 工作表解析）与假
   Word 应用下的 `listDocs / loadBookmarks / selectionInfo / insert（选区文字、默认显示文本、同文档内部链接、
   仅链接文档、多项回退、光标处先插文字再转链接）`；功能区回调 `toggleTaskPane` 的表格/文字宿主分流、创建/显隐切换/ID
   失效重建，以及 `ribbon.xml` 回调与 `ribbon.js` 函数的一致性。

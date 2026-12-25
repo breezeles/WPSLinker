@@ -1,8 +1,8 @@
 /*!
  * WPS 超链接书签 - WPS 文字（Word）核心纯函数
  *
- * 负责：书签名校验、Word 超链接地址生成、显示文本规则，以及本地 .docx
- * 书签解析（ZIP 目录 + DEFLATE 解压 + bookmarkStart 提取）。
+ * 负责：书签名校验、Word 超链接地址生成（含 Excel 分表）、显示文本规则，以及本地
+ * .docx 书签 / .xlsx 工作表解析（ZIP 目录 + DEFLATE 解压）。
  *
  * 不依赖 DOM 与 WPS API，可同时在浏览器（window.WordLinkerCore）和 Node
  * （module.exports）中运行，方便单元测试。
@@ -20,6 +20,11 @@
 
   // 书签名会写进超链接的 SubAddress，不能包含 # 或换行
   var BOOKMARK_FORBIDDEN_RE = /[#\r\n]/;
+  // 无需加引号的工作表名（与表格版保持一致）
+  var SIMPLE_SHEET_RE = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_.\u4e00-\u9fff]*$/;
+  var CELL_RE = /^[A-Za-z]{1,3}[1-9][0-9]{0,6}$/;
+  // 文字版链接表格时固定定位到 A1，和表格版行为一致
+  var FIXED_CELL = "A1";
 
   /**
    * 去掉路径最后一个点之后的扩展名（兼容 / 与 \ 分隔符）。
@@ -90,8 +95,30 @@
   }
 
   /**
+   * 按需给工作表名加单引号（始终加引号时符合 WPS 写法），并转义内部单引号。
+   * @param {string} name 工作表名
+   * @param {boolean} always 是否始终加引号
+   * @returns {string}
+   * @throws {Error} 工作表名为空
+   */
+  function quoteSheetName(name, always) {
+    var text = name === undefined || name === null ? "" : String(name);
+    if (!text.replace(/^\s+|\s+$/g, "")) {
+      throw new Error("工作表名称不能为空");
+    }
+    var needsQuote = !!always || !SIMPLE_SHEET_RE.test(text) || CELL_RE.test(text);
+    if (!needsQuote) {
+      return text;
+    }
+    return "'" + text.replace(/'/g, "''") + "'";
+  }
+
+  /**
    * 根据 WordLinkSpec 生成 PreparedLink。
-   * 支持两种目标：定位书签（target 非空）或直接链接到文档本身（targetKind="file" / target 为空）。
+   * 支持三种目标：
+   * - 定位 Word 书签（target 非空，默认）；
+   * - 直接链接到文档本身（targetKind="file" / target 为空）；
+   * - 链接到 Excel 工作簿的指定工作表 A1（targetKind="sheet"）。
    * linkText 仅用于界面反馈，不是 Word 内部存储格式（Word 用 Address + SubAddress 两个字段）。
    * @param {Object} spec
    * @returns {{address: string, subAddress: string, linkText: string, displayText: string, spec: Object}}
@@ -99,6 +126,28 @@
   function prepareWordLink(spec) {
     var rawTarget = spec.target === undefined || spec.target === null ? "" : String(spec.target).trim();
     var address = resolveAddress(spec);
+
+    // 链接到 Excel 分表：与表格版一致，SubAddress 写 '工作表'!A1
+    if (spec.targetKind === "sheet") {
+      var sheet = String(spec.sheet === undefined || spec.sheet === null ? "" : spec.sheet)
+        .replace(/^\s+|\s+$/g, "");
+      if (!sheet) {
+        throw new Error("目标工作表不能为空");
+      }
+      var subAddress = quoteSheetName(sheet, true) + "!" + FIXED_CELL;
+      var sheetDisplay = String(spec.displayText || "").replace(/^\s+|\s+$/g, "");
+      if (!sheetDisplay) {
+        var base = stripExtension(String(spec.docName || ""));
+        sheetDisplay = base ? base + "/" + sheet : sheet;
+      }
+      return {
+        address: address,
+        subAddress: subAddress,
+        linkText: address ? address + "#" + subAddress : "#" + subAddress,
+        displayText: sheetDisplay,
+        spec: spec
+      };
+    }
 
     // 直接链接到文档本身：不带书签，Word 中只需 Address
     if (spec.targetKind === "file" || !rawTarget) {
@@ -360,12 +409,45 @@
     return result;
   }
 
+  /**
+   * 从本地 .xlsx / .xlsm 中解析工作表名称（按工作簿中的顺序、去重）。
+   * 只读取 xl/workbook.xml，不加载完整电子表格库，兼容 Win7 旧内核。
+   * @param {Object} PakoLib pako 库
+   * @param {Uint8Array|ArrayBuffer} data 文件内容
+   * @returns {string[]} 工作表名称列表
+   * @throws {Error} 文件不是有效 xlsx 或缺少 workbook.xml
+   */
+  function parseXlsxSheets(PakoLib, data) {
+    var bytes = toUint8(data);
+    var xmlBytes = extractZipEntry(bytes, "xl/workbook.xml", PakoLib);
+    var xml = utf8Decode(xmlBytes);
+    var seen = {};
+    var result = [];
+    var tagRe = /<(?:[A-Za-z0-9_]+:)?sheet\b[^>]*>/g;
+    var match;
+    while ((match = tagRe.exec(xml))) {
+      var attr = /\b(?:[A-Za-z0-9_]+:)?name\s*=\s*"([^"]*)"/.exec(match[0]);
+      if (!attr) {
+        continue;
+      }
+      var name = decodeXmlEntities(attr[1]).replace(/^\s+|\s+$/g, "");
+      if (!name || seen[name]) {
+        continue;
+      }
+      seen[name] = true;
+      result.push(name);
+    }
+    return result;
+  }
+
   return {
     stripExtension: stripExtension,
+    quoteSheetName: quoteSheetName,
     normalizeBookmark: normalizeBookmark,
     prepareWordLink: prepareWordLink,
     rebuildWordDisplay: rebuildWordDisplay,
     parseDocxBookmarks: parseDocxBookmarks,
+    parseXlsxSheets: parseXlsxSheets,
     extractZipEntry: extractZipEntry,
     utf8Decode: utf8Decode
   };
