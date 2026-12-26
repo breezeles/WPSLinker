@@ -116,6 +116,24 @@ function withApp(app, fn) {
   }
 }
 
+/** 伪造 WPS FileDialog：可记录 InitialFileName，并模拟选中/取消。 */
+function makeFileDialog(selectedPath) {
+  return {
+    Filters: { Clear() {}, Add() {} },
+    Show() {
+      return selectedPath ? -1 : 0;
+    },
+    SelectedItems: selectedPath
+      ? {
+          Count: 1,
+          Item() {
+            return selectedPath;
+          }
+        }
+      : { Count: 0, Item() {} }
+  };
+}
+
 function linkFor(overrides) {
   return Core.prepareLink(
     Object.assign(
@@ -953,6 +971,40 @@ test("pickLocalFile 通过 FileDialog 返回完整路径与文件名", () => {
     path: "D:\\资料\\阿玛尼绒布袋尺寸.xls",
     name: "阿玛尼绒布袋尺寸.xls"
   });
+});
+
+test("pickLocalFile 的文件对话框从当前工作簿所在目录开始", () => {
+  const book = makeWorkbook("A表.xlsx", "D:\\program\\A表.xlsx", []);
+  const app = makeApp({ books: [book] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\program\\");
+});
+
+test("pickLocalFile 在当前工作簿位于盘符根目录时保留根路径分隔符", () => {
+  const book = makeWorkbook("A表.xlsx", "D:\\A表.xlsx", []);
+  const app = makeApp({ books: [book] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\");
+});
+
+test("pickLocalFile 只有 Path 属性时也能取到当前目录", () => {
+  const app = makeApp({ books: [], activeBook: { Name: "A表.xlsx", FullName: "", Path: "D:\\program" } });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\program\\");
+});
+
+test("pickLocalFile 拿不到当前工作簿路径时不设置初始目录", () => {
+  const app = makeApp({ books: [] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, undefined);
 });
 
 test("pickLocalFile 取消选择时返回空路径且标记接口可用", () => {

@@ -8,7 +8,7 @@ var WPS_Enum = {
 
 /**
  * 取得当前加载项所在目录的 URL（不含末尾斜杠），用于拼出任务窗格页面路径。
- * 例如：file:///C:/Users/xxx/AppData/Roaming/kingsoft/wps/jsaddons/WPSLinker_1.4.2
+ * 例如：file:///C:/Users/xxx/AppData/Roaming/kingsoft/wps/jsaddons/WPSLinker_1.4.3
  */
 function GetUrlPath() {
   var url = document.location.toString();

@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 
 $addonName = "WPSLinker"
 $wordAddonName = "WPSLinkerWord"
-$version   = "1.4.2"
+$version   = "1.4.3"
 $folder    = "${addonName}_${version}"
 $wordFolder = "${wordAddonName}_${version}"
 $jsAddons  = Join-Path $env:APPDATA "kingsoft\wps\jsaddons"

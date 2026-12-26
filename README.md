@@ -15,14 +15,10 @@ HYPERLINK      =HYPERLINK("B表.xlsx#'sheet2'!A1","跳转到明细")
 文字→Excel 分表  D:\资料\B表.xlsx#'汇总'!A1（Address=工作簿完整路径，SubAddress='工作簿'!A1）
 ```
 
-本仓库提供两种形态：
+本仓库是一个 **WPS 加载项**：直接嵌入 WPS 功能区，**同时支持 WPS 表格与 WPS 文字**；任务窗格内选择目标后
+一键插入，**不需要 Python 和 COM**。在 Windows 上双击 `addin\install.bat` 即可安装。
 
-| 形态 | 说明 |
-| --- | --- |
-| **WPS 加载项**（推荐） | 直接嵌入 WPS 功能区，**同时支持 WPS 表格与 WPS 文字**；任务窗格内选择目标后一键插入，**不需要 Python 和 COM**；在 Windows 上双击 `addin\install.bat` 即可 |
-| Python 独立工具（原方案） | 独立窗口 + COM 连接 WPS，需要 Python 环境；除单条插入外还带批量目录/匹配选区等能力，适合没有权限装加载项或需要打包 exe 的场景 |
-
-## 一、WPS 加载项（嵌入 WPS 功能区，支持表格与文字）
+## WPS 加载项（嵌入 WPS 功能区，支持表格与文字）
 
 安装后在 WPS 表格和 WPS 文字的功能区都会新增 **【超链接书签】** 选项卡，点击 **【书签面板】** 在右侧打开任务窗格。
 表格版界面如下：
@@ -33,7 +29,7 @@ HYPERLINK      =HYPERLINK("B表.xlsx#'sheet2'!A1","跳转到明细")
 
 1. 把 `addin` 目录（连同本仓库）放到 Windows 上的任意位置；
 2. 双击 `addin\install.bat` —— 脚本会把加载项分别复制到
-   `%APPDATA%\kingsoft\wps\jsaddons\WPSLinker_1.4.2`（表格）与 `WPSLinkerWord_1.4.2`（文字），
+   `%APPDATA%\kingsoft\wps\jsaddons\WPSLinker_1.4.3`（表格）与 `WPSLinkerWord_1.4.3`（文字），
    并在同目录 `publish.xml` 中注册 `WPSLinker`（`type="et"`）和 `WPSLinkerWord`（`type="wps"`）两条
    （只新增/更新本加载项的条目，**不影响已有的其它加载项**，不需要管理员权限）；
 3. **完全退出并重新启动 WPS**（重新打开任意表格或文档）；
@@ -71,7 +67,8 @@ WPS 本身）；单选单元格时直接复用 `Selection` 读取地址与内容
 
 > **链接路径**：写入的超链接地址优先使用**完整路径**（例如 `D:\资料\B表.xlsx#'sheet2'!A1`）。WPS 点击只写
 > 文件名的链接时会按当前工作簿所在目录查找，跨目录会提示“无法打开指定的文件”；改成完整路径后，目标文件与
-> 当前表格不在同一文件夹也能跳转。点“浏览…”会调用 WPS 原生文件对话框取得完整路径，并通过
+> 当前表格不在同一文件夹也能跳转。点“浏览…”会调用 WPS 原生文件对话框取得完整路径，对话框默认从**当前正在编辑的
+> 工作簿所在目录**开始（例如 `A表.xlsx` 在 `D:\program\`，就从 `D:\program\` 打开），并可通过
 > `wps.FileSystem` 读取工作簿内容；若个别版本缺少该接口，则回退到网页文件选择框，此时只能按文件名相对定位，
 > 写入后“反馈”会提示“未取得完整路径”。
 
@@ -112,8 +109,8 @@ WPS 本身）；单选单元格时直接复用 `Selection` 读取地址与内容
   一律写入完整路径（不写空的内部链接）。链接 Excel 分表时写入 `Address=工作簿完整路径`、
   `SubAddress='工作表'!A1`（工作簿名与工作表名按 WPS 写法加单引号并转义单引号）；若某个 WPS 版本不接受拆分的
   `SubAddress` 而写入报错，会自动回退为 `Address=路径#'工作表'!A1`、`SubAddress` 留空。点“浏览…”会调用 WPS 原生
-  文件对话框取得完整路径，再通过 `FileSystem` + `pako` 解压读取本地 docx 的书签 / xlsx 的工作表；若回退到网页
-  文件框拿不到路径，“反馈”会提示“未取得完整路径”。
+  文件对话框取得完整路径（对话框默认从**当前正在编辑的文档所在目录**开始），再通过 `FileSystem` + `pako`
+  解压读取本地 docx 的书签 / xlsx 的工作表；若回退到网页文件框拿不到路径，“反馈”会提示“未取得完整路径”。
 - **格式**：Word 会把链接文字套用超链接样式（通常为蓝色下划线），这是 Word 自身行为；选中文字原有内容不会被替换。
   若某个 WPS 版本不支持在光标处直接由 `Hyperlinks.Add` 生成文字，会自动改为先插入显示文本、再选中它创建超链接。
 - **书签与工作表来源**：已打开文档通过 `Document.Bookmarks` 枚举；本地文档通过解析 `word/document.xml` 中的
@@ -153,114 +150,29 @@ addin/
 - **浏览器预览**：直接用 Chrome/Edge 打开 `addin\ui\taskpane.html`。检测不到 WPS 接口时会自动进入
   **演示模式**（黄条提示），选择工作簿/分表与插入都能点，写入只做模拟。
 - **排查问题**：如果功能区没有出现“超链接书签”，先确认 `publish.xml` 中是否有 `name="WPSLinker"` 的
-  条目、`jsaddons\WPSLinker_1.4.2\index.html` 是否存在，然后完全退出 WPS（任务管理器确认没有 `et.exe`）
-  再启动。WPS 个人版/专业版或企业策略可能限制 JS 加载项，此时可改用下面的 Python 独立工具。
+  条目、`jsaddons\WPSLinker_1.4.3\index.html` 是否存在，然后完全退出 WPS（任务管理器确认没有 `et.exe`）
+  再启动。WPS 个人版/专业版或企业策略可能限制 JS 加载项，请确认当前版本支持 `jsaddons` 离线加载项。
 - **离线特性**：加载项页面通过本地 `file://` 加载，不联网；安装只是复制文件 + 写一行 `publish.xml`。
-
-## 二、Python 独立工具（原方案）
-
-独立窗口界面（WPS 地址格式）：
-
-![界面预览](docs/screenshot.png)
-
-### 功能
-
-- **选择目标工作簿**：自动列出 WPS 中已打开的工作簿（标记“当前”），也可以用“浏览文件…”离线读取本地
-  `.xlsx / .xlsm / .xltx / .xltm / .xls`（`.xls` 需要 `xlrd`）。
-- **选择书签位置**：工作表（隐藏表会标注“隐藏”，并显示已用区域）、单元格（如 `A1`、`$b$3` 自动规范化）
-  或工作簿级定义名称。
-- **实时预览与复制**：同时给出「书签地址」和「HYPERLINK 公式」，各自可一键复制到剪贴板。
-- **写入 WPS**：
-  - 写入方式：`自动（推荐）` / `HYPERLINK 公式` / `仅地址文本`；
-  - “自动”按三级回退写入：拆分 `Address + SubAddress` → 完整地址放进 `Address`（等价于在 WPS
-    “超链接 → 地址”栏输入 `B表#'sheet2'!A1`）→ 写入 `HYPERLINK(...)` 公式，尽量覆盖不同版本 WPS
-    的差异；
-  - 插入前会清除单元格原有超链接，避免叠加。
-- **格式选项**：WPS 地址（`B表.xlsx#'sheet2'!A1`）/ Excel 地址（`[B表.xlsx]sheet2!A1`）、
-  是否含扩展名、是否使用完整路径。
-- **批量能力**（连接 WPS 时）：
-  - `批量生成目录…`：勾选目标工作簿的多个分表，从当前选区左上角向下逐行写入目录，显示文本为工作表名；
-  - `匹配选区文本`：选中一片区域，其中文本与目标工作簿工作表名一致的单元格会自动变成指向该表的超链接，
-    原文本保留为显示文本。
-- **离线模式**：没有连接 WPS 时界面照常可用——浏览本地工作簿、预览并复制地址/公式；批量目录会复制
-  多行 `HYPERLINK` 公式，在 WPS 选中起始单元格后直接 `Ctrl+V` 即可粘贴成公式列。
-
-### 环境要求
-
-- **Windows 10/11**：通过 COM 控制 WPS 需要 Windows；其他系统只能使用离线模式（浏览文件 + 复制）。
-- **Python 3.10+**（建议 Python 与 WPS 位数一致，如 64 位 WPS 配 64 位 Python）。
-- **WPS 表格**：会依次尝试 ProgID `Ket.Application`、`ET.Application`、`Excel.Application`。
-
-### 安装与运行
-
-```bat
-cd wps-linker
-python -m pip install -r requirements.txt
-python run.py
-```
-
-也可以双击 `start.bat`（自动安装依赖并用 `pythonw` 启动，不留控制台窗口）。
-
-安装为包后也可以用命令行启动：
-
-```bat
-python -m pip install -e .
-wps-linker
-:: 或
-python -m wps_linker
-```
-
-### 使用步骤
-
-1. 在 WPS 中打开目标工作簿（如 `B表.xlsx`），以及你要插入链接的工作簿（如 `A表.xlsx`）。
-2. 在 `A表` 中选中要放超链接的单元格，然后切回本工具（切回时“当前单元格”会自动刷新）。
-3. “工作簿”下拉选择 `B表.xlsx`（也可以用“浏览文件…”选磁盘上的文件）。
-4. “工作表”选择 `sheet2`，“定位到”填 `A1`（或切换到“定义名称”选择名称）。
-5. 在“显示文本”填写想显示的文字（留空则显示为 `sheet2!A1`），确认下方预览。
-6. 点击 **插入到当前单元格**，A 表该单元格即成为可点击的书签链接。
-
-批量生成目录：
-
-1. 先选好目标工作簿，再在 WPS 中选中 A 表里目录的起始单元格；
-2. 点击“批量生成目录…”，勾选要生成的分表、确认每个分表的定位单元格（默认 `A1`）；
-3. 点击确定（会再次确认覆盖写入），目录从起始单元格向下生成。
 
 ## 写入方式与回退逻辑
 
-| 写入方式 | 行为 |
+加载项写入超链接时采用三级回退（对应 `addin/js/wps-adapter.js` 的 `insert`，Word 版同理）：
+
+| 尝试顺序 | 行为 |
 | --- | --- |
-| 自动（推荐） | 先尝试 `Hyperlinks.Add(Anchor, Address, SubAddress)` 拆分写法；失败则把完整地址放进 `Address`；再失败则写 `HYPERLINK` 公式 |
-| HYPERLINK 公式 | 只在单元格写入 `=HYPERLINK("地址","显示文本")` |
-| 仅地址文本 | 把地址作为纯文本写入单元格（仅用于调试或二次加工） |
+| 1 | 拆分写法：`Hyperlinks.Add(Anchor, Address, SubAddress)` |
+| 2 | 把完整地址放进 `Address`（等价于在 WPS 超链接对话框“地址”栏输入 `B表#'sheet2'!A1`） |
+| 3 | 写入 `=HYPERLINK("地址","显示文本")` 公式 |
 
 拆分写法对应 `Address = "B表.xlsx"`、`SubAddress = "'sheet2'!A1"`，会生成标准的 xlsx 外部超链接
 关系；完整地址写法与手动在 WPS 超链接对话框“地址”栏输入 `B表#'sheet2'!A1` 等价。
-
-## 打包为 EXE
-
-在 Windows 上双击 `build.bat`，或手动执行：
-
-```bat
-python -m pip install pyinstaller -r requirements.txt
-pyinstaller --noconfirm --clean --onefile --windowed ^
-  --name WPSLinker ^
-  --paths src ^
-  --hidden-import win32com.client ^
-  --hidden-import pythoncom ^
-  --hidden-import pywintypes ^
-  --collect-submodules openpyxl ^
-  run.py
-```
-
-产物为 `dist\WPSLinker.exe`。未签名程序首次运行可能被 SmartScreen 拦截，选择“更多信息 → 仍要运行”
-即可。
 
 ## 常见问题
 
 **加载项相关**
 
 - **功能区没有出现“超链接书签”**：确认已运行过 `addin\install.bat`，`%APPDATA%\kingsoft\wps\jsaddons\publish.xml`
-  中有 `name="WPSLinker"` 条目且 `WPSLinker_1.4.2\index.html` 存在；然后完全退出 WPS（任务管理器确认 `et.exe`
+  中有 `name="WPSLinker"` 条目且 `WPSLinker_1.4.3\index.html` 存在；然后完全退出 WPS（任务管理器确认 `et.exe`
   已结束）再重新打开。仍不行时，用 Chrome/Edge 打开 `addin\ui\taskpane.html`，能看到“演示模式”就说明
   加载项文件本身完好，问题在 WPS 是否允许加载离线 JS 加载项（部分政企版本/策略会禁用）。
 - **点击“书签面板”没有反应或窗格空白**：先再点一次（按钮是显示/隐藏切换）；仍空白时看是否加载项目录被
@@ -273,24 +185,20 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
   `Write-Host` 会报 Win32 内部错误 0x1F）；任务窗格样式也已去掉 CSS 变量并用内联色值，避免旧内嵌浏览器不支持；
   本地文件解析库换成 ES5 版 SheetJS 0.18.5。若仍异常，请确认 WPS 版本支持 `jsaddons` 离线加载项，并注意
   关闭并重启 WPS 后再试。
-- **个人版能用吗**：WPS 个人版一般支持 `jsaddons` 离线加载项；若你的版本禁用了 JS 加载项，请用 Python
-  独立工具（功能完全一致）。
+- **个人版能用吗**：WPS 个人版一般支持 `jsaddons` 离线加载项；若你的版本禁用了 JS 加载项则无法使用，
+  请确认 WPS 版本或企业策略是否允许离线 JS 加载项。
 - **安装会覆盖我已有的加载项吗**：不会。`install.ps1` 只在 `publish.xml` 中删除 `name="WPSLinker"` /
   `name="WPSLinkerWord"` 或 `url` 以 `WPSLinker_` / `WPSLinkerWord_` 开头的旧条目，再追加两条新条目；
   若原 `publish.xml` 损坏会先备份为 `publish.xml.bak`。
 - **WPS 文字里没有出现【超链接书签】**：确认 `publish.xml` 里有 `type="wps"` 的 `WPSLinkerWord`
-  条目且 `jsaddons\WPSLinkerWord_1.4.2\index.html` 存在，然后完全退出 WPS（任务管理器确认没有 `wps.exe`）再打开；
+  条目且 `jsaddons\WPSLinkerWord_1.4.3\index.html` 存在，然后完全退出 WPS（任务管理器确认没有 `wps.exe`）再打开；
   文档没有书签不影响使用，可直接“仅链接到文档”，需要定位时再通过 **插入 → 书签** 添加（书签名不能超过 40 个字符、不能带空格）。
 
 **链接与写入相关**
 
-- **显示“未连接 WPS（离线模式）”**（Python 工具）：确认 WPS 已启动（最好已打开工作簿），再点“刷新连接”；确认已安装
-  `pywin32`；若 WPS 为 32 位而 Python 为 64 位，建议改用同位数 Python；如果 WPS 以管理员身份运行，
-  本工具也需要以管理员身份启动（否则 COM 会因权限级别不同而拒绝连接）。企业策略禁用 COM 时无法连接，
-  可使用离线模式 + 剪贴板。
 - **点击链接提示“无法打开指定的文件”**：加载项现在会写入完整路径；若仍出现，先确认目标文件没有被移动/改名。
   通过“浏览…”选择的文件如果提示“未取得完整路径”（旧 WPS 缺少 `FileSystem` 接口），可改为在 WPS 中打开目标
-  工作簿后从下拉列表选择（会自动带出完整路径）。Python 独立工具则勾选“完整路径”后重新生成。
+  工作簿后从下拉列表选择（会自动带出完整路径）。
 - **`.et` 文件无法浏览**：暂不支持直接解析 `.et` 二进制格式，请在 WPS 中打开后从“已打开的工作簿”选择，
   或另存为 `.xlsx`。
 - **Word 链接点了没跳到书签 / 提示找不到文档**：确认目标文档里存在该书签（可在 WPS 中按 `Ctrl+G` 定位书签），
@@ -304,31 +212,15 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
   “插入到当前图片”；插入只写图片超链接，不会改动旧单元格。若选中图片后仍显示单元格，请确认图片是**单击选中**
   （出现图片边框控制点）而不是进入单元格编辑状态，然后把“反馈”或截图发我。
 - **隐藏工作表**：下拉中会显示“（隐藏）”，可以生成链接，但跳转后表格内容不可见，属于 WPS 自身行为。
-- **目录批量写入会不会撤销不了**：目录写入会覆盖起始单元格下方的已有内容（确认框会提示），建议操作前
-  先保存或备份；目录生成后不要依赖撤销（COM 写入不一定进入 WPS 撤销栈）。
-- **WPS 的个人版/专业版差异**：不同版本对 `Hyperlinks.Add` 参数支持略有差异，因此默认用三级回退；
-  如果自动方式最终写入的是公式，日志会提示“已自动回退公式”。也可以直接切到“HYPERLINK 公式”或复制
-  地址手动粘到 WPS 超链接对话框。
+- **WPS 的个人版/专业版差异**：不同版本对 `Hyperlinks.Add` 参数支持略有差异，因此加载项默认按三级回退写入；
+  若前两种方式都失败，会回退为 `HYPERLINK` 公式，并在下方“反馈”里显示实际写入的地址与显示文本。
 
 ## 项目结构
 
 ```
 wps-linker/
 ├── addin/                          # WPS 加载项（嵌入功能区，详见上文「加载项结构」）
-├── run.py                          # Python 版源码启动入口
-├── start.bat / build.bat           # Windows 启动与 PyInstaller 打包脚本
-├── pyproject.toml / requirements.txt
-├── src/wps_linker/
-│   ├── config.py                   # 常量、ProgID 顺序、写入方式选项
-│   ├── core/                       # 纯领域逻辑（无 IO / 无界面）
-│   │   ├── models.py               # BookRef / SheetInfo / LinkSpec / PreparedLink …
-│   │   ├── address.py              # 地址、拆分地址、HYPERLINK 公式生成
-│   │   └── workbook_reader.py      # openpyxl/xlrd 离线读取工作表与定义名称
-│   ├── infra/com_bridge.py         # WPS/Excel COM 桥接（三级写入回退）
-│   ├── services/link_service.py    # 业务编排：读取 → 生成 → 写入
-│   └── ui/main_window.py           # Tkinter 主窗口 + 批量目录对话框
-├── tests/                          # Python 单元测试（28 个）
-├── tests-addin/                    # 加载项 Node 单元测试（126 个）
+├── tests-addin/                    # 加载项 Node 单元测试（134 个）
 │   ├── core.test.js
 │   ├── adapter.test.js
 │   ├── word.test.js
@@ -339,23 +231,16 @@ wps-linker/
 └── docs/                           # 界面截图（taskpane.png / word-taskpane.png）
 ```
 
-分层原因：地址格式、Excel 规则、校验都是纯函数，方便单测；COM 调用全部限制在
-`infra/com_bridge.py`，加载项侧对应的是 `addin/js/wps-adapter.js`——两套壳共用同一套地址规则和三级回退，
-以后接入 Excel 也只需要替换这一层。
+分层原因：地址格式、校验、工作表元信息解析都是纯函数，放在 `linker-core.js` / `word-core.js`，方便单测；
+WPS 调用全部限制在 `wps-adapter.js` / `word-adapter.js` 这一层，任务窗格只调用后端方法，不直接散落 WPS API 细节。
 
 ## 测试与代码质量
 
 ```bash
-# Python 独立工具
-pytest            # 28 passed（如遇到 pytest 插件加载异常：PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest）
-ruff check src tests
-
 # WPS 加载项
-node --test tests-addin/*.test.js    # 126 passed（Node 18+，无需安装依赖）
+node --test tests-addin/*.test.js    # 134 passed（Node 18+，无需安装依赖）
 ```
 
-- Python 测试覆盖：WPS/Excel 两种地址格式、引号与单引号转义、单元格/定义名称校验、公式转义、xlsx 元信息读取、
-  损坏文件与 `.et` 的错误提示、服务层编排（使用内存假 Bridge，无需 Windows）。
 - 加载项测试覆盖：表格核心纯函数（地址/公式/校验/`targetKind="file"` 文档地址/SheetJS 解析）、伪造 `Application`
   下的 `listBooks / listWordDocs / loadMeta / activeCellInfo（单元格与图片 Selection / ShapeRange）/ insert（三级回退、
   显示文本取单元格原内容、空单元格预填与丢字兜底、Value 为方法时的读取、保留链接蓝色下划线并还原字号/对齐/边框/填充、
@@ -371,8 +256,7 @@ node --test tests-addin/*.test.js    # 126 passed（Node 18+，无需安装依�
 
 | 路线 | 优点 | 代价 |
 | --- | --- | --- |
-| WPS JS 加载项（已内置 `addin/`） | 体验最原生：功能区按钮 + 任务窗格；不依赖 Python/COM | 需要部署加载项，受 WPS 版本/策略影响 |
-| Python 独立工具（已内置 `src/`） | 不需要安装加载项；WPS 打开即可用；可打包成单个 exe | 依赖 COM 与 Python；需要保持 WPS 运行 |
+| WPS JS 加载项（本仓库） | 体验最原生：功能区按钮 + 任务窗格；不依赖 Python/COM | 需要部署加载项，受 WPS 版本/策略影响 |
 | VBA / JS 宏 | 单文件随工作簿走 | WPS 个人版默认没有 VBA 环境；需要用户启用宏 |
 
-两种已实现形态共用同一套地址生成与三级回退规则；VBA 宏未实现，如果工作簿必须“自带功能”再考虑这一路线。
+VBA 宏未实现，如果工作簿必须“自带功能”再考虑这一路线。

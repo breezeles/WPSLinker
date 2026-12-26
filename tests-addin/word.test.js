@@ -114,6 +114,24 @@ function withWordApp(app, fn) {
   }
 }
 
+/** 伪造 WPS FileDialog：可记录 InitialFileName，并模拟选中/取消。 */
+function makeFileDialog(selectedPath) {
+  return {
+    Filters: { Clear() {}, Add() {} },
+    Show() {
+      return selectedPath ? -1 : 0;
+    },
+    SelectedItems: selectedPath
+      ? {
+          Count: 1,
+          Item() {
+            return selectedPath;
+          }
+        }
+      : { Count: 0, Item() {} }
+  };
+}
+
 function wordLink(overrides) {
   return Core.prepareWordLink(
     Object.assign(
@@ -355,6 +373,42 @@ test("pickLocalFile 通过 FileDialog 返回完整路径与文件名", () => {
     path: "D:\\资料\\操作手册.docx",
     name: "操作手册.docx"
   });
+});
+
+test("pickLocalFile 的文件对话框从当前文档所在目录开始", () => {
+  const doc = makeActiveDoc({ fullPath: "D:\\program\\A表.docx" });
+  const app = makeWordApp({ docs: [doc] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withWordApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\program\\");
+});
+
+test("pickLocalFile 在当前文档位于盘符根目录时保留根路径分隔符", () => {
+  const doc = makeActiveDoc({ fullPath: "D:\\A表.docx" });
+  const app = makeWordApp({ docs: [doc] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withWordApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\");
+});
+
+test("pickLocalFile 只有 Path 属性时也能取到当前目录", () => {
+  const doc = { Name: "A表.docx", FullName: "", Path: "D:\\program" };
+  const app = makeWordApp({ docs: [doc] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withWordApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, "D:\\program\\");
+});
+
+test("pickLocalFile 拿不到当前文档路径时不设置初始目录", () => {
+  const doc = { Name: "文档1", FullName: "" };
+  const app = makeWordApp({ docs: [doc] });
+  const dialog = makeFileDialog();
+  app.FileDialog = () => dialog;
+  withWordApp(app, () => Adapter.createWpsBackend().pickLocalFile());
+  assert.equal(dialog.InitialFileName, undefined);
 });
 
 test("pickLocalFile 在 FileDialog 不可用时回退 GetOpenFilename", () => {

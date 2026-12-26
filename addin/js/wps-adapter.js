@@ -233,6 +233,45 @@
     return slash >= 0 ? text.slice(slash + 1) : text;
   }
 
+  /**
+   * 取完整路径所在目录，保留末尾分隔符（供 FileDialog.InitialFileName 使用）。
+   * 例：D:\program\A表.xlsx → D:\program\；D:\A表.xlsx → D:\
+   * @param {string} fullPath 完整文件路径
+   * @returns {string} 目录路径；无法解析时返回空字符串
+   */
+  function dirOfPath(fullPath) {
+    var text = String(fullPath || "");
+    var slash = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/"));
+    if (slash <= 0) {
+      return "";
+    }
+    // 末尾带分隔符：D:\A.xlsx 的 "D:" 会被对话框当成盘符相对路径，必须保留 "\"
+    return text.slice(0, slash) + text.charAt(slash);
+  }
+
+  /**
+   * 取当前正在编辑的工作簿所在目录。
+   * 点击“浏览…”时以该目录作为对话框起始位置，避免从系统默认目录或上次目录找起。
+   * @param {Object} app WPS Application
+   * @returns {string} 目录路径（如 D:\program\）；拿不到时返回空字符串
+   */
+  function currentBookDir(app) {
+    var wb = safeGet(app, "ActiveWorkbook", null);
+    if (!wb) {
+      return "";
+    }
+    var dir = dirOfPath(readText(wb, "FullName"));
+    if (dir) {
+      return dir;
+    }
+    // 兜底：部分版本只暴露 Path 目录属性
+    var path = readText(wb, "Path");
+    if (!path) {
+      return "";
+    }
+    return /[\\/]$/.test(path) ? path : path + "\\";
+  }
+
   /** 尝试取得 WPS 文字的 Application（用于列出已打开的 Word 文档，拿不到时返回 null）。 */
   function getWordApp() {
     try {
@@ -386,6 +425,15 @@
         dialog.Filters.Add("所有文件", "*.*");
       } catch (e6) {
         // 过滤器设置失败不影响选择文件
+      }
+      // 从当前工作簿所在目录开始，而不是 WPS 上次记住的目录
+      var initialDir = currentBookDir(app);
+      if (initialDir) {
+        try {
+          dialog.InitialFileName = initialDir;
+        } catch (eInit) {
+          // 个别版本不支持该属性，沿用系统默认目录即可
+        }
       }
       try {
         dialog.Show();
